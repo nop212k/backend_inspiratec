@@ -1,0 +1,116 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model audit_logs {
+  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  entity     String?   @db.VarChar(100)
+  entity_id  BigInt?   @db.UnsignedBigInt
+  action     String?   @db.VarChar(80)
+  user_id    BigInt?   @db.UnsignedBigInt
+  detail     String?   @db.LongText
+  created_at DateTime? @default(now()) @db.DateTime(0)
+  users      users?    @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "fk_audit_user")
+
+  @@index([user_id], map: "fk_audit_user")
+  @@index([entity, entity_id], map: "idx_audit_entity")
+}
+
+model clients {
+  id                 BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  company_name       String             @db.VarChar(255)
+  contact_name       String?            @db.VarChar(150)
+  contact_email      String?            @db.VarChar(255)
+  contact_phone      String?            @db.VarChar(50)
+  address            String?            @db.VarChar(500)
+  external_client_id String?            @db.VarChar(128)
+  created_at         DateTime?          @default(now()) @db.DateTime(0)
+  updated_at         DateTime?          @default(now()) @db.DateTime(0)
+  license_requests   license_requests[]
+  licenses           licenses[]
+
+  @@unique([company_name, external_client_id], map: "ux_clients_company_external")
+}
+
+model license_requests {
+  id                  BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  client_id           BigInt    @db.UnsignedBigInt
+  service_id          Int       @db.UnsignedInt
+  external_request_id String?   @db.VarChar(255)
+  payload_json        String?   @db.LongText
+  received_at         DateTime? @default(now()) @db.DateTime(0)
+  processed           Boolean?  @default(false)
+  processed_at        DateTime? @db.DateTime(0)
+  processed_by        BigInt?   @db.UnsignedBigInt
+  is_paid             Boolean   @default(false)
+  clients             clients   @relation(fields: [client_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_lr_client")
+  services            services  @relation(fields: [service_id], references: [id], onUpdate: Restrict, map: "fk_lr_service")
+  users               users?    @relation(fields: [processed_by], references: [id], onUpdate: Restrict, map: "fk_lr_user")
+
+  @@index([processed_by], map: "fk_lr_user")
+  @@index([client_id], map: "idx_lr_client")
+  @@index([service_id], map: "idx_lr_service")
+}
+
+model licenses {
+  id         BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  token      String          @unique(map: "token") @db.VarChar(128)
+  client_id  BigInt          @db.UnsignedBigInt
+  service_id Int             @db.UnsignedInt
+  issued_by  BigInt?         @db.UnsignedBigInt
+  start_date DateTime        @db.Date
+  end_date   DateTime        @db.Date
+  days       Int
+  status     licenses_status @default(pending)
+  metadata   String?         @db.LongText
+  created_at DateTime?       @default(now()) @db.DateTime(0)
+  updated_at DateTime?       @default(now()) @db.DateTime(0)
+  clients    clients         @relation(fields: [client_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_lic_client")
+  services   services        @relation(fields: [service_id], references: [id], onUpdate: Restrict, map: "fk_lic_service")
+  users      users?          @relation(fields: [issued_by], references: [id], onUpdate: Restrict, map: "fk_lic_user")
+
+  @@index([issued_by], map: "fk_lic_user")
+  @@index([client_id], map: "idx_lic_client")
+  @@index([service_id], map: "idx_lic_service")
+  @@index([status, start_date, end_date], map: "idx_lic_status_dates")
+  @@index([token], map: "idx_lic_token")
+}
+
+model services {
+  id               Int                @id @default(autoincrement()) @db.UnsignedInt
+  name             String             @db.VarChar(150)
+  code             String             @unique(map: "code") @db.VarChar(50)
+  description      String?            @db.Text
+  created_at       DateTime?          @default(now()) @db.DateTime(0)
+  license_requests license_requests[]
+  licenses         licenses[]
+}
+
+model users {
+  id               BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  name             String             @db.VarChar(150)
+  email            String             @unique(map: "email") @db.VarChar(255)
+  password_hash    String             @db.VarChar(255)
+  role             users_role         @default(admin)
+  created_at       DateTime?          @default(now()) @db.DateTime(0)
+  updated_at       DateTime?          @default(now()) @db.DateTime(0)
+  audit_logs       audit_logs[]
+  license_requests license_requests[]
+  licenses         licenses[]
+}
+
+enum users_role {
+  admin
+}
+
+enum licenses_status {
+  pending
+  active
+  expired
+  revoked
+}
